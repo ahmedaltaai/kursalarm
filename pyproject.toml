@@ -1,0 +1,43 @@
+[project]
+name = "kursalarm"
+version = "0.1.0"
+description = "Telegram bot that sends a message when a crypto price crosses a set level (Bybit, Kraken via ccxt)."
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "ccxt==4.5.94",
+    "python-telegram-bot==22.8",
+]
+
+[dependency-groups]
+dev = [
+    "pytest==9.2.0",
+    "ruff==0.17.6",
+    "mypy==2.4.1",
+]
+
+# Not built as a package: the code runs from src/ (PYTHONPATH=src), so no build backend is needed.
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["E501"]  # `ruff format` wraps code; only long user-facing strings remain, kept whole
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+mypy_path = "src"
+packages = ["kursalarm"]
+
+# ccxt ships no type hints; telegram does.
+[[tool.mypy.overrides]]
+module = ["ccxt", "ccxt.*"]
+ignore_missing_imports = true

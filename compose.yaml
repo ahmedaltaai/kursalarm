@@ -1,0 +1,16 @@
+services:
+  kursalarm:
+    build: .
+    image: kursalarm:local
+    container_name: kursalarm
+    env_file: .env
+    volumes:
+      - kursalarm-data:/data   # alarms + telemetry (SQLite); survives rebuilds
+    restart: unless-stopped    # comes back after a crash or a server reboot
+    mem_limit: 256m            # measured peak 150 MB on the 1 GB VPS (11.12.2026); protects the rest
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "2" }
+
+volumes:
+  kursalarm-data:
