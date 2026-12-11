@@ -8,7 +8,7 @@ import os
 import sqlite3
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True)
@@ -28,7 +28,11 @@ class Stats:
     useful: int
     noise: int
     last_heartbeat_age_h: float | None
-    stale_alarms: list[str]  # active for > 30 days and still > 30 % away
+    stale_alarms: list[str]  # price alarms active > 30 days and still > 30 % away
+    streams: dict[str, tuple[int, int, int]] = field(
+        default_factory=dict
+    )  # ex → ticks, errors, reconnects
+    users: int = 0
 
 
 def collect(db: sqlite3.Connection, days: int, now: float) -> Stats:
@@ -71,12 +75,23 @@ def collect(db: sqlite3.Connection, days: int, now: float) -> Stats:
     stale = [
         f"{r['id']} {r['symbol']} {r['exchange']}"
         for r in db.execute(
-            "SELECT * FROM alarms WHERE status = 'active' AND created_at < ?"
-            " AND last_price IS NOT NULL AND ABS(threshold - last_price) / last_price > 0.3",
+            "SELECT * FROM alarms WHERE status = 'active' AND kind = 'price' AND created_at < ?"
+            " AND last_value IS NOT NULL AND ABS(threshold - last_value) / last_value > 0.3",
             (now - 30 * 86400,),
         )
     ]
+    streams = {
+        r["exchange"]: (r["t"] or 0, r["e"] or 0, r["rc"] or 0)
+        for r in db.execute(
+            "SELECT exchange, SUM(ticks) t, SUM(errors) e, SUM(reconnects) rc FROM streams"
+            " WHERE ts > ? GROUP BY exchange",
+            (since,),
+        )
+    }
+    users = db.execute("SELECT COUNT(*) FROM users WHERE status = 'active'").fetchone()[0]
     return Stats(
+        streams=streams,
+        users=users,
         days=days,
         exchanges=exchanges,
         events=events,
@@ -125,6 +140,26 @@ def suggestions(s: Stats) -> list[str]:
         )
     for a in s.stale_alarms:
         out.append(f"Alarm {a} has waited 30+ days and is still over 30 % away: delete it?")
+    for ex, (ticks, _errors, reconnects) in s.streams.items():
+        per_day = reconnects / max(s.days, 1)
+        if per_day > 24:
+            out.append(
+                f"{ex} live stream reconnects {per_day:.0f} times a day: check the network or "
+                "the exchange's WebSocket status; the minute round covers the gaps."
+            )
+        if ticks == 0:
+            out.append(
+                f"{ex} live stream delivered no prices: alarms ran on the minute round only."
+            )
+    if s.events.get("refused_invite", 0) >= 5:
+        out.append(
+            f"{s.events['refused_invite']} invalid invite codes tried: someone may be guessing."
+        )
+    if s.events.get("held_paused"):
+        out.append(
+            f"{s.events['held_paused']} alarms were held during pauses: fine, unless people "
+            "forget to end them."
+        )
     return out or ["Nothing to improve right now."]
 
 
@@ -136,6 +171,9 @@ def render(s: Stats) -> str:
         )
     if not s.exchanges:
         lines.append("- no checks recorded (no active alarms?)")
+    for ex, (ticks, errors, reconnects) in sorted(s.streams.items()):
+        lines.append(f"- {ex} live: {ticks} prices, {errors} errors, {reconnects} reconnects")
+    lines.append(f"- active users: {s.users}")
     lines.append("")
     for kind, count in sorted(s.events.items()):
         lines.append(f"- {kind}: {count}")

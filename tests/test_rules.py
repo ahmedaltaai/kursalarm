@@ -1,54 +1,43 @@
-from kursalarm.rules import Alarm, crossed, evaluate
+from dataclasses import replace
+
+from kursalarm.rules import Alarm, back_by_margin, beyond, move_percent, step
+
+A = Alarm(1, "bybit", "BTC/USDT", "above", 100.0)
 
 
-def test_above_fires_when_crossing_up() -> None:
-    assert crossed("above", 100, prev=99, cur=101)
+def test_beyond_touching_counts() -> None:
+    assert beyond("above", 100, 100) and beyond("below", 100, 100)
+    assert not beyond("above", 99.99, 100) and not beyond("below", 100.01, 100)
 
 
-def test_above_fires_when_touching_the_mark() -> None:
-    assert crossed("above", 100, prev=99, cur=100)
+def test_armed_alarm_fires_when_beyond() -> None:
+    assert step(A, 101, 100, now=0, cooldown_s=900) == "fire"
+    assert step(A, 99, 100, now=0, cooldown_s=900) == "none"
 
 
-def test_above_does_not_fire_while_staying_above() -> None:
-    # Fire once: if the price was already above, the next check must not fire again.
-    assert not crossed("above", 100, prev=101, cur=105)
+def test_one_shot_alarm_never_rearms() -> None:
+    fired = replace(A, armed=False)
+    assert step(fired, 50, 100, now=10_000, cooldown_s=900) == "none"
 
 
-def test_above_does_not_fire_below() -> None:
-    assert not crossed("above", 100, prev=90, cur=99.99)
+def test_repeat_rearms_only_after_margin_and_cooldown() -> None:
+    cooling = replace(A, armed=False, repeat=True, last_fired_at=0)
+    assert step(cooling, 99.8, 100, now=1000, cooldown_s=900) == "none"  # back < 0.5 %
+    assert step(cooling, 99.4, 100, now=100, cooldown_s=900) == "none"  # cooldown not over
+    assert step(cooling, 99.4, 100, now=1000, cooldown_s=900) == "rearm"
 
 
-def test_below_fires_when_crossing_down() -> None:
-    assert crossed("below", 95, prev=96, cur=94)
+def test_cooling_alarm_does_not_fire_while_beyond() -> None:
+    cooling = replace(A, armed=False, repeat=True, last_fired_at=0)
+    assert step(cooling, 150, 100, now=10_000, cooldown_s=900) == "none"
 
 
-def test_below_does_not_fire_while_staying_below() -> None:
-    assert not crossed("below", 95, prev=94, cur=90)
+def test_margins_per_kind() -> None:
+    assert back_by_margin("rsi", "below", 33.1, 30)  # RSI: 3 points
+    assert not back_by_margin("rsi", "below", 32.9, 30)
+    assert back_by_margin("move", "below", -2.4, -5)  # move: half of 5 %
+    assert not back_by_margin("move", "below", -2.6, -5)
 
 
-def test_no_previous_price_uses_current_side() -> None:
-    assert crossed("above", 100, prev=None, cur=100)
-    assert not crossed("above", 100, prev=None, cur=99)
-    assert crossed("below", 100, prev=None, cur=100)
-
-
-def _alarm(id: int, direction: str = "above", threshold: float = 100, last: float = 90) -> Alarm:
-    return Alarm(id, "bybit", "BTC/USDT", direction, threshold, last)  # type: ignore[arg-type]
-
-
-def test_evaluate_splits_fired_updated_missing() -> None:
-    alarms = [
-        _alarm(1, "above", 100, 90),  # crosses → fired
-        _alarm(2, "above", 200, 90),  # stays below → updated
-        Alarm(3, "kraken", "ETH/USD", "below", 10, 20),  # no price → missing
-    ]
-    out = evaluate(alarms, {("bybit", "BTC/USDT"): 150.0})
-    assert [(a.id, p) for a, p in out.fired] == [(1, 150.0)]
-    assert out.updated == [(2, 150.0)]
-    assert [a.id for a in out.missing] == [3]
-
-
-def test_evaluate_gap_jump_still_fires() -> None:
-    # The bot was down for an hour and the price jumped far past the mark: still one alarm.
-    out = evaluate([_alarm(1, "above", 100, 90)], {("bybit", "BTC/USDT"): 500.0})
-    assert len(out.fired) == 1
+def test_move_percent() -> None:
+    assert abs(move_percent(95, 100) + 5.0) < 1e-9

@@ -1,12 +1,29 @@
 # Deploy on a VPS (Docker)
 
-Tested target: Hetzner, 1 GB RAM, Ubuntu 24.04, Docker with Compose. The bot peaked at 150 MB in a live test there. Compose caps it at 256 MB, so it can't starve other services.
+Tested target: Hetzner, 1 GB RAM, Ubuntu 24.04, Docker with Compose. The bot peaked at 151 MB in a live test there with WebSocket streams on both exchanges. Compose caps it at 256 MB, so it can't starve other services. Only outgoing connections are used; no port needs to be open.
 
 ## 1. Telegram
 
 1. In Telegram, write to `@BotFather`, send `/newbot`, and copy the token.
-2. The person who gets the alarms writes to `@userinfobot` and sends back their numeric ID. That is `CHAT_ID`.
-3. That person opens the new bot once and presses Start. Telegram bots can't write first.
+2. The admin (the person who invites the others) writes to `@userinfobot` and sends back their numeric ID. That is `CHAT_ID`.
+3. The admin opens the new bot once and presses Start. Telegram bots can't write first.
+4. Optional: `/setcommands` at `@BotFather` with this list, so the commands show as a menu:
+
+```
+alarm - Alarm setzen, Beispiele: /hilfe
+liste - Deine Alarme
+loeschen - Alarm löschen: /loeschen 2
+notiz - Notiz ändern: /notiz 2 Text
+pause - Pause: /pause 2h
+weiter - Pause beenden
+status - Läuft der Bot?
+hilfe - Hilfe und Beispiele
+einladen - Admin: Einladungslink
+nutzer - Admin: Nutzerliste
+entfernen - Admin: Nutzer entfernen
+```
+
+Everyone else joins through a link from `/einladen`: they open it and press Start.
 
 ## 2. Copy and build
 

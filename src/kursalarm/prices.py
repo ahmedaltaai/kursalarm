@@ -1,13 +1,20 @@
-"""Public prices from the exchanges through ccxt. No API keys: only public endpoints are used."""
+"""Public prices from the exchanges through ccxt. No API keys: only public endpoints are used.
+
+One ccxt.pro client per exchange does both:
+- REST (fetch_ticker, fetch_ohlcv, load_markets) for the minute round and indicators;
+- WebSocket (watch_ticker) for live prices. ccxt.pro is part of the free MIT ccxt package.
+"""
 
 import asyncio
 import time
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-import ccxt.async_support as ccxt_async
+import ccxt.pro as ccxt_pro
 
 from kursalarm.parse import rank_similar
+
+Candle = list[float]  # [timestamp ms, open, high, low, close, volume]
 
 
 @dataclass(frozen=True)
@@ -26,6 +33,10 @@ class PriceSource(Protocol):
     async def symbol_exists(self, exchange: str, symbol: str) -> bool: ...
     async def similar_symbols(self, exchange: str, symbol: str) -> list[str]: ...
     async def fetch(self, exchange: str, symbols: list[str]) -> Fetch: ...
+    async def candles(
+        self, exchange: str, symbol: str, timeframe: str, limit: int
+    ) -> list[Candle]: ...
+    async def watch(self, exchange: str, symbol: str) -> float: ...
     async def close(self) -> None: ...
 
 
@@ -36,7 +47,7 @@ class CcxtSource:
 
     def __init__(self, exchanges: tuple[str, ...]) -> None:
         self.clients: dict[str, Any] = {
-            name: getattr(ccxt_async, name)({"enableRateLimit": True, "timeout": 15000})
+            name: getattr(ccxt_pro, name)({"enableRateLimit": True, "timeout": 15000})
             for name in exchanges
         }
         self.loaded_at: dict[str, float] = {}
@@ -87,16 +98,39 @@ class CcxtSource:
             if isinstance(result, BaseException):
                 errors[symbol] = f"{type(result).__name__}: {str(result)[:200]}"
                 continue
-            last = result.get("last") or result.get("close")
-            if isinstance(last, int | float) and last > 0:
-                prices[symbol] = float(last)
-            else:
+            price = _last(result)
+            if price is None:
                 errors[symbol] = "Kein Kurs in der Antwort"
+            else:
+                prices[symbol] = price
         return Fetch(exchange, prices, errors, _ms(start))
+
+    async def candles(self, exchange: str, symbol: str, timeframe: str, limit: int) -> list[Candle]:
+        await self._markets(exchange)
+        rows: list[Candle] = await self.clients[exchange].fetch_ohlcv(
+            symbol, timeframe, limit=limit
+        )
+        return rows
+
+    async def watch(self, exchange: str, symbol: str) -> float:
+        """Wait for the next live price over the exchange's WebSocket."""
+        await self._markets(exchange)
+        ticker = await self.clients[exchange].watch_ticker(symbol)
+        price = _last(ticker)
+        if price is None:
+            raise ValueError("Kein Kurs im Ticker")
+        return price
 
     async def close(self) -> None:
         for client in self.clients.values():
             await client.close()
+
+
+def _last(ticker: dict[str, Any]) -> float | None:
+    last = ticker.get("last") or ticker.get("close")
+    if isinstance(last, int | float) and last > 0:
+        return float(last)
+    return None
 
 
 def _ms(start: float) -> int:
