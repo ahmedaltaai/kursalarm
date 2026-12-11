@@ -21,7 +21,7 @@
 - Several users: the admin (`CHAT_ID`) invites with `/einladen` (one-time link, 7 days), lists with `/nutzer`, removes with `/entfernen`; each person has their own alarms (`MAX_ALARMS_PER_USER`).
 - Telemetry for live streams (prices, errors, reconnects per minute) and report suggestions for reconnects, guessed invite codes and held alarms.
 - MIT license.
-- README rewritten as a beginner guide: what the bot does, current state and limits, how it works, quick start, settings, troubleshooting and ideas for extensions.
+- README rewritten in German as a beginner guide: what the bot does, current state and limits, how it works, quick start, settings, troubleshooting and ideas for extensions.
 
 ### Changed
 - `CHAT_ID` is now the admin; the heartbeat and crash messages go to the admin only.
