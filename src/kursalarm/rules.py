@@ -1,14 +1,27 @@
-"""Crossing logic: when does an alarm fire? Pure functions, no I/O.
+"""Alarm logic: kinds, values, and the armed/cooling state machine. Pure functions, no I/O.
 
-An alarm watches one symbol on one exchange for a move "above" or "below" a threshold.
-It fires once, on the first check where the price has crossed the threshold since the
-previous price we saw. After that it is marked fired and never fires again.
+Every alarm kind reduces to one number compared with a threshold:
+    price  value = live price             threshold = the mark
+    ma     value = live price             threshold = moving average (changes over time)
+    rsi    value = RSI                    threshold = the level (0-100)
+    move   value = % change over window   threshold = +P (plus) or -P (minus)
+
+States (column `armed`):
+    armed   --(value beyond threshold)-->            fire
+            one-shot: status 'fired' (final); repeat: cooling
+    cooling --(value back by margin, cooldown over)--> armed
+An alarm is only created while its condition is NOT met, so "armed and beyond" always means
+the value crossed the threshold since we last looked.
 """
 
 from dataclasses import dataclass
 from typing import Literal
 
 Direction = Literal["above", "below"]
+Kind = Literal["price", "ma", "ema", "rsi", "move"]
+
+PRICE_MARGIN = 0.005  # re-arm a repeat price/MA alarm after a 0.5 % move back
+RSI_MARGIN = 3.0  # ... an RSI alarm after 3 points back
 
 
 @dataclass(frozen=True)
@@ -18,50 +31,54 @@ class Alarm:
     symbol: str
     direction: Direction
     threshold: float
-    last_price: float | None  # price at the previous check (or when the alarm was set)
-    pending_price: float | None = None  # crossed, but the message could not be sent yet
+    last_value: float | None = None
+    kind: Kind = "price"
+    chat_id: int = 0
+    period: int | None = None  # MA/EMA/RSI length
+    timeframe: str | None = None  # candle size for MA/EMA/RSI
+    window_min: int | None = None  # move: look-back window in minutes
+    repeat: bool = False
+    armed: bool = True
+    note: str | None = None
+    pending_value: float | None = None  # fired, message not delivered yet
+    pending_at: float | None = None
+    fire_count: int = 0
+    last_fired_at: float | None = None
 
 
-def already_beyond(direction: Direction, threshold: float, price: float) -> bool:
-    """True if an alarm set now would make no sense: the price is already past the mark."""
-    if direction == "above":
-        return price >= threshold
-    return price <= threshold
+def beyond(direction: Direction, value: float, threshold: float) -> bool:
+    """True if the condition is met. Touching the mark counts."""
+    return value >= threshold if direction == "above" else value <= threshold
 
 
-def crossed(direction: Direction, threshold: float, prev: float | None, cur: float) -> bool:
-    """True if the price moved across the threshold between `prev` and `cur`.
-
-    Touching the mark counts (>= / <=). Without a previous price, being past the mark counts.
-    """
-    if prev is None:
-        return already_beyond(direction, threshold, cur)
-    if direction == "above":
-        return prev < threshold <= cur
-    return prev > threshold >= cur
+def margin(kind: Kind, threshold: float) -> float:
+    if kind == "rsi":
+        return RSI_MARGIN
+    if kind == "move":
+        return abs(threshold) / 2
+    return abs(threshold) * PRICE_MARGIN
 
 
-@dataclass(frozen=True)
-class Outcome:
-    fired: list[tuple[Alarm, float]]  # (alarm, price that triggered it)
-    updated: list[tuple[int, float]]  # (alarm id, new last_price) for alarms that stay active
-    missing: list[Alarm]  # alarms whose price could not be fetched this round
+def back_by_margin(kind: Kind, direction: Direction, value: float, threshold: float) -> bool:
+    """True once a fired repeat alarm's value has moved back far enough to arm again."""
+    m = margin(kind, threshold)
+    return value <= threshold - m if direction == "above" else value >= threshold + m
 
 
-def evaluate(alarms: list[Alarm], prices: dict[tuple[str, str], float]) -> Outcome:
-    """Decide for every active alarm: fire, update its last price, or skip (no price)."""
-    fired: list[tuple[Alarm, float]] = []
-    updated: list[tuple[int, float]] = []
-    missing: list[Alarm] = []
-    for alarm in alarms:
-        price = prices.get((alarm.exchange, alarm.symbol))
-        if alarm.pending_price is not None:
-            # Already crossed earlier; the message still has to go out, whatever the price now.
-            fired.append((alarm, alarm.pending_price))
-        elif price is None:
-            missing.append(alarm)
-        elif crossed(alarm.direction, alarm.threshold, alarm.last_price, price):
-            fired.append((alarm, price))
-        else:
-            updated.append((alarm.id, price))
-    return Outcome(fired=fired, updated=updated, missing=missing)
+Action = Literal["fire", "rearm", "none"]
+
+
+def step(alarm: Alarm, value: float, threshold: float, now: float, cooldown_s: float) -> Action:
+    """What to do with this alarm given its current value and (possibly moving) threshold."""
+    if alarm.armed:
+        return "fire" if beyond(alarm.direction, value, threshold) else "none"
+    if not alarm.repeat:
+        return "none"
+    cooled = alarm.last_fired_at is None or now - alarm.last_fired_at >= cooldown_s
+    if cooled and back_by_margin(alarm.kind, alarm.direction, value, threshold):
+        return "rearm"
+    return "none"
+
+
+def move_percent(price: float, reference: float) -> float:
+    return (price / reference - 1) * 100

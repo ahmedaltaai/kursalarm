@@ -42,7 +42,7 @@ def test_collect_reads_real_tables(tmp_path: Path) -> None:
     store.record_check("bybit", 2, 0, 2, 9000, "NetworkError: down")
     store.event("heartbeat")
     store.event("crash", "boom")
-    store.add_feedback(1, "useful")
+    store.add_feedback(1, 1, "useful")
     s = collect(store.db, 7, time.time())
     assert s.exchanges[0].rounds == 2 and s.exchanges[0].bad_rounds == 1
     assert s.exchanges[0].top_error == "NetworkError: down"

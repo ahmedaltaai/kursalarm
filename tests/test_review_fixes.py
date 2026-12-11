@@ -12,7 +12,7 @@ from kursalarm.parse import ParseError, parse_alarm, parse_number
 from kursalarm.prices import CcxtSource
 from kursalarm.service import FAIL_NOTIFY_AFTER
 
-from .fakes import make_service
+from .fakes import ADMIN, make_service
 
 BTC = ("bybit", "BTC/USDT")
 XYZ = ("bybit", "XYZ/USDT")
@@ -24,20 +24,20 @@ def run(coro):  # type: ignore[no-untyped-def]
 
 def test_one_broken_symbol_is_not_an_exchange_outage(tmp_path: Path) -> None:
     svc, source, outbox = make_service(tmp_path, {BTC: 95000.0, XYZ: 1.0})
-    run(svc.cmd_alarm(["BTC/USDT", "ueber", "100000"]))
-    run(svc.cmd_alarm(["XYZ/USDT", "ueber", "2"]))
+    run(svc.cmd_alarm(ADMIN, ["BTC/USDT", "ueber", "100000"]))
+    run(svc.cmd_alarm(ADMIN, ["XYZ/USDT", "ueber", "2"]))
     del source.prices[XYZ]  # delisted: BadSymbol from now on, BTC still fine
     for _ in range(FAIL_NOTIFY_AFTER + 2):
         run(svc.check_round())
-    texts = [t for t, _ in outbox.sent]
+    texts = outbox.texts()
     assert not any("Bybit antwortet seit" in t for t in texts)
     assert sum("XYZ/USDT auf Bybit liefert seit" in t for t in texts) == 1
 
 
 def test_telegram_down_during_outage_notice_keeps_round_and_retries(tmp_path: Path) -> None:
     svc, source, outbox = make_service(tmp_path, {BTC: 95000.0, ("kraken", "ETH/USD"): 3000.0})
-    run(svc.cmd_alarm(["BTC/USDT", "ueber", "100000"]))
-    run(svc.cmd_alarm(["ETH/USD", "ueber", "3100", "kraken"]))
+    run(svc.cmd_alarm(ADMIN, ["BTC/USDT", "ueber", "100000"]))
+    run(svc.cmd_alarm(ADMIN, ["ETH/USD", "ueber", "3100", "kraken"]))
     source.down.add("bybit")
     for _ in range(FAIL_NOTIFY_AFTER - 1):
         run(svc.check_round())
@@ -45,22 +45,23 @@ def test_telegram_down_during_outage_notice_keeps_round_and_retries(tmp_path: Pa
     source.prices[("kraken", "ETH/USD")] = 3050.0
     run(svc.check_round())  # the notice can't go out; must not abort the round
     kraken = [a for a in svc.store.active_alarms() if a.exchange == "kraken"][0]
-    assert kraken.last_price == 3050.0
+    assert kraken.last_value == 3050.0
     outbox.fail = False
     run(svc.check_round())  # retried now
-    assert sum("Bybit antwortet seit" in t for t, _ in outbox.sent) == 1
+    assert sum("Bybit antwortet seit" in t for t in outbox.texts()) == 1
 
 
 def test_crossing_survives_failed_send_even_if_price_returns(tmp_path: Path) -> None:
     svc, source, outbox = make_service(tmp_path, {BTC: 95000.0})
-    run(svc.cmd_alarm(["BTC/USDT", "ueber", "100000"]))
+    run(svc.cmd_alarm(ADMIN, ["BTC/USDT", "ueber", "100000"]))
     source.prices[BTC] = 100500.0
     outbox.fail = True
     run(svc.check_round())
     source.prices[BTC] = 99800.0  # back below before Telegram returns
     outbox.fail = False
     run(svc.check_round())
-    assert len(outbox.sent) == 1 and "Ausgelöst bei: 100.500" in outbox.sent[0][0]
+    assert len(outbox.sent) == 1
+    assert "Kurs 100.500" in outbox.texts()[0] and "Ausgelöst um" in outbox.texts()[0]
     assert svc.store.active_alarms() == []
 
 
@@ -71,7 +72,7 @@ def test_unreachable_exchange_on_alarm_gets_a_reply(tmp_path: Path) -> None:
         raise ConnectionError("timeout")
 
     source.symbol_exists = boom  # type: ignore[method-assign]
-    reply = run(svc.cmd_alarm(["BTC/USDT", "ueber", "100000"]))
+    reply = run(svc.cmd_alarm(ADMIN, ["BTC/USDT", "ueber", "100000"]))
     assert "antwortet gerade nicht" in reply
 
 
@@ -133,7 +134,8 @@ def test_failed_markets_reload_keeps_old_markets() -> None:
 
 def test_double_tap_records_one_label(tmp_path: Path) -> None:
     svc, _, _ = make_service(tmp_path, {BTC: 95000.0})
-    svc.feedback(1, "useful")
-    svc.feedback(1, "noise")
+    run(svc.cmd_alarm(ADMIN, ["BTC/USDT", "ueber", "100000"]))
+    svc.feedback(ADMIN, 1, 1, "useful")
+    svc.feedback(ADMIN, 1, 1, "noise")
     rows = svc.store.db.execute("SELECT label FROM feedback").fetchall()
     assert [r[0] for r in rows] == ["useful"]

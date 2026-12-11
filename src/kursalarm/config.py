@@ -20,6 +20,8 @@ class Config:
     check_seconds: int
     heartbeat_hour: int
     tz: ZoneInfo
+    repeat_cooldown_s: int = 900
+    max_alarms_per_user: int = 50
 
 
 def load(env: Mapping[str, str] = os.environ, known: frozenset[str] | None = None) -> Config:
@@ -50,10 +52,16 @@ def load(env: Mapping[str, str] = os.environ, known: frozenset[str] | None = Non
         chat_id = int(env["CHAT_ID"].strip())
         check_seconds = int(env.get("CHECK_SECONDS", "60"))
         hour = int(env.get("HEARTBEAT_HOUR", "8"))
+        cooldown_min = int(env.get("REPEAT_COOLDOWN_MIN", "15"))
+        max_alarms = int(env.get("MAX_ALARMS_PER_USER", "50"))
     except ValueError as e:
         raise fail(f"a number setting is not a whole number ({e}).") from e
     if check_seconds < 10:
         raise fail("CHECK_SECONDS must be at least 10.")
+    if cooldown_min < 1:
+        raise fail("REPEAT_COOLDOWN_MIN must be at least 1.")
+    if not 1 <= max_alarms <= 500:
+        raise fail("MAX_ALARMS_PER_USER must be between 1 and 500.")
     if not 0 <= hour <= 23:
         raise fail("HEARTBEAT_HOUR must be between 0 and 23.")
     try:
@@ -69,4 +77,6 @@ def load(env: Mapping[str, str] = os.environ, known: frozenset[str] | None = Non
         check_seconds=check_seconds,
         heartbeat_hour=hour,
         tz=tz,
+        repeat_cooldown_s=cooldown_min * 60,
+        max_alarms_per_user=max_alarms,
     )
