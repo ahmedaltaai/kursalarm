@@ -1,104 +1,109 @@
 # Kursalarm
 
-**A Telegram bot that messages you when a crypto price hits your mark.**
+**Ein Telegram-Bot, der dir schreibt, sobald ein Kryptokurs deine Marke erreicht.**
 
-You type `/alarm BTC/USDT ueber 100000` into a Telegram chat. When Bitcoin reaches 100,000 USDT on Bybit, the bot sends you a message within about a second. It also watches moving averages, RSI and sudden percentage moves, and it handles a small group of invited people, each with their own alarms.
+Du tippst im Telegram-Chat `/alarm BTC/USDT ueber 100000`. Sobald Bitcoin auf Bybit 100.000 USDT erreicht, bekommst du innerhalb von etwa einer Sekunde eine Nachricht. Neben festen Marken kann der Bot auch gleitende Durchschnitte und den RSI überwachen. Er meldet sich auch, wenn ein Kurs plötzlich um einige Prozent fällt oder steigt. Er ist für eine kleine Gruppe eingeladener Personen gedacht, und jede Person hat ihre eigenen Alarme.
 
-The bot only reads public prices. It never trades, never touches your money and needs no exchange API keys.
+Der Bot liest nur öffentliche Kurse. Er handelt nie und braucht keine API-Schlüssel der Börse, an dein Geld kommt er also nicht heran.
 
-![License: MIT](https://img.shields.io/badge/license-MIT-green) ![Python 3.12](https://img.shields.io/badge/python-3.12-blue) ![Tests: 138](https://img.shields.io/badge/tests-138%20passing-brightgreen)
-
----
-
-## Contents
-
-1. [What it does](#what-it-does)
-2. [Current state](#current-state)
-3. [How it works](#how-it-works)
-4. [Quick start (beginners)](#quick-start-beginners)
-5. [Commands](#commands)
-6. [Settings](#settings)
-7. [Run it on a server](#run-it-on-a-server)
-8. [Telemetry and the report](#telemetry-and-the-report)
-9. [Development](#development)
-10. [What else you could build with it](#what-else-you-could-build-with-it)
-11. [Troubleshooting](#troubleshooting)
-12. [License](#license)
+![Lizenz: MIT](https://img.shields.io/badge/Lizenz-MIT-green) ![Python 3.12](https://img.shields.io/badge/Python-3.12-blue) ![Tests: 138](https://img.shields.io/badge/Tests-138%20bestanden-brightgreen)
 
 ---
 
-## What it does
+## Inhalt
 
-| Alarm kind | Example |
+1. [Was der Bot kann](#was-der-bot-kann)
+2. [Aktueller Stand](#aktueller-stand)
+3. [So funktioniert es](#so-funktioniert-es)
+4. [Schnellstart für Anfänger](#schnellstart-für-anfänger)
+5. [Befehle](#befehle)
+6. [Einstellungen](#einstellungen)
+7. [Auf einem Server betreiben](#auf-einem-server-betreiben)
+8. [Telemetrie und Bericht](#telemetrie-und-bericht)
+9. [Entwicklung](#entwicklung)
+10. [Was man noch daraus bauen kann](#was-man-noch-daraus-bauen-kann)
+11. [Fehlerbehebung](#fehlerbehebung)
+12. [Lizenz](#lizenz)
+
+---
+
+## Was der Bot kann
+
+| Alarmart | Beispiel |
 |---|---|
-| Price level | `/alarm BTC/USDT ueber 100000` |
-| Moving average cross | `/alarm BTC/USDT unter ma200 4h` |
-| RSI level | `/alarm BTC/USDT rsi 1h unter 30` |
-| Percentage move | `/alarm ETH/USDT minus 5% 1h` |
+| Kursmarke | `/alarm BTC/USDT ueber 100000` |
+| Gleitender Durchschnitt | `/alarm BTC/USDT unter ma200 4h` |
+| RSI-Wert | `/alarm BTC/USDT rsi 1h unter 30` |
+| Bewegung in Prozent | `/alarm ETH/USDT minus 5% 1h` |
 
-(`ueber` = above, `unter` = below, `minus`/`plus` = down/up. The chat language is German.)
+Ein normaler Alarm meldet sich einmal und ist dann erledigt. Mit `wiederholen` wird er wieder scharf, sobald der Kurs zurückgelaufen und eine Wartezeit vorbei ist.
 
-- **One-shot or repeating.** A normal alarm fires once and is done. Add `wiederholen` ("repeat") and it arms again after the price has moved back and a cooldown has passed.
-- **Notes.** Add `# buy more?` to any alarm and the note shows up in the list and in the message.
-- **Pause.** `/pause 2h` holds every alarm that fires in the next two hours and sends them afterwards, with the time each one fired.
-- **Several people.** The admin creates one-time invite links. Everyone who joins gets their own alarms. Strangers who find the bot are ignored.
-- **Feedback buttons.** Every alarm message has "Hilfreich" (useful) and "Unnötig" (not needed) buttons. The answers go into the report, so you can see which alarms are noise.
-- **It watches itself.** A "Läuft" ("running") message every morning with the day's numbers and a self-test, a warning when an exchange stops answering, and a message when it is back.
+Hängst du `# nachkaufen?` an einen Alarm, steht diese Notiz in der Liste und in der Alarmnachricht.
 
-## Current state
+`/pause 2h` hält alle Alarme der nächsten zwei Stunden zurück. Danach schickt der Bot sie nach, jeweils mit der Uhrzeit, zu der sie ausgelöst haben.
 
-Version 0.1.0. It runs in daily use on a small VPS (1 GB RAM, peak about 150 MB).
+Der Admin erstellt Einladungslinks, die nur einmal funktionieren. Wer beitritt, bekommt eigene Alarme. Fremde, die den Bot finden, ignoriert er.
 
-**Works and is tested:**
-- Bybit and Kraken, **spot** pairs such as `BTC/USDT`, `ETH/EUR`.
-- Live prices over WebSocket, with a once-a-minute REST check as a safety net.
-- All four alarm kinds, repeat, notes, pause, invites, feedback buttons, outage notices, daily heartbeat.
-- 138 automated tests, including a model check of the alarm state machine.
+Unter jeder Alarmnachricht stehen die Knöpfe „Hilfreich“ und „Unnötig“. Die Antworten landen im Bericht, so siehst du, welche Alarme nur stören.
 
-**Limits you should know about:**
-- **Spot only.** Perpetual futures (`BTC/USDT:USDT` in ccxt) are not built in or tested.
-- **Last price.** Alarms use the price of the last trade from the ticker, not mark or index prices.
-- **Ticker updates, not every trade.** The bot listens to `watch_ticker`, not `watch_trades`. It sees the price each time the exchange sends a ticker update.
-- **Gap during a disconnect.** If the WebSocket drops and the price touches your mark and comes back before the bot sees a new price, that alarm does not fire. The bot reconnects within 1 to 60 seconds and checks every minute over REST, but it does not look back at candle highs and lows yet.
-- **Other exchanges.** Any exchange id ccxt knows is accepted in `EXCHANGES`, but only Bybit and Kraken were tested.
-- **German chat.** Commands and messages are in German. The code and docs are in English.
+Der Bot überwacht sich selbst. Jeden Morgen schickt er „Läuft“ mit den Zahlen des Tages und einem Selbsttest. Antwortet eine Börse nicht mehr, warnt er, und er meldet sich wieder, sobald sie erreichbar ist.
 
-## How it works
+## Aktueller Stand
+
+Version 0.1.0. Der Bot läuft im Alltag auf einem kleinen VPS (1 GB RAM, Spitze etwa 150 MB).
+
+### Was funktioniert
+
+Getestet sind Bybit und Kraken mit Spot-Paaren wie `BTC/USDT` oder `ETH/EUR`. Live-Kurse kommen über WebSocket, dazu läuft jede Minute eine REST-Abfrage als Absicherung. Alle vier Alarmarten funktionieren, ebenso alles aus dem Abschnitt oben. Die 138 automatischen Tests enthalten auch eine Modellprüfung der Alarm-Zustände.
+
+### Grenzen
+
+Der Bot kennt nur Spot. Perpetual Futures (in ccxt `BTC/USDT:USDT`) sind weder eingebaut noch getestet.
+
+Alarme nutzen den Last Price, also den Preis des letzten Trades aus dem Ticker. Mark- und Indexpreise nutzt der Bot nicht.
+
+Der Bot hört auf `watch_ticker`, nicht auf `watch_trades`. Er sieht also nicht jeden einzelnen Trade, sondern den Kurs bei jedem Ticker-Update der Börse.
+
+Bei einem Verbindungsabbruch gibt es eine Lücke. Berührt der Kurs deine Marke nur kurz, während der WebSocket weg ist, löst der Alarm nicht aus. Der Bot verbindet sich nach 1 bis 60 Sekunden neu und prüft jede Minute per REST. In die Hochs und Tiefs der Kerzen schaut er aber noch nicht zurück.
+
+In `EXCHANGES` ist jede Börse erlaubt, die ccxt kennt. Getestet sind nur Bybit und Kraken.
+
+## So funktioniert es
 
 ```mermaid
 flowchart LR
-    EX["Bybit / Kraken"] -- "WebSocket: live ticker" --> ST["streams.py<br/>one task per pair"]
-    EX -- "REST every minute:<br/>prices + candles" --> SV["service.py<br/>alarm logic"]
+    EX["Bybit / Kraken"] -- "WebSocket: Live-Ticker" --> ST["streams.py<br/>eine Aufgabe pro Paar"]
+    EX -- "REST jede Minute:<br/>Kurse + Kerzen" --> SV["service.py<br/>Alarmlogik"]
     ST --> SV
-    SV --> RU["rules.py<br/>armed / cooling"]
-    SV <--> DB[("SQLite<br/>alarms + telemetry")]
+    SV --> RU["rules.py<br/>scharf / abkühlen"]
+    SV <--> DB[("SQLite<br/>Alarme + Telemetrie")]
     SV --> TG["Telegram"]
-    TG -- "commands" --> SV
+    TG -- "Befehle" --> SV
 ```
 
-1. **Prices come in two ways.** For every pair someone watches, the bot keeps a WebSocket open and gets a new price whenever the exchange sends one. Once a minute it also asks every exchange over REST. If the live price is older than 90 seconds, the REST price is used. If the WebSocket breaks, the bot retries after 1, 2, 4 … up to 60 seconds.
-2. **Each price is checked against the alarms.** Price, moving average and move alarms are checked on every live price, so short spikes count. RSI is checked once a minute. Indicators are calculated from the exchange's candles, with the current candle at the live price.
-3. **Firing.** When a condition is met, the bot sends the message. If Telegram is unreachable, it keeps the message and tries again every minute until it gets through.
-4. **Everything is stored in one SQLite file:** users, invites, alarms and telemetry. Alarms survive a restart.
+1. Kurse kommen auf zwei Wegen. Für jedes Paar, das jemand beobachtet, hält der Bot einen WebSocket offen und bekommt jeden neuen Kurs, den die Börse schickt. Zusätzlich fragt er jede Minute alle Börsen per REST ab. Ist der Live-Kurs älter als 90 Sekunden, nimmt er den REST-Kurs. Bricht der WebSocket ab, versucht er es nach 1, 2, 4 … bis höchstens 60 Sekunden erneut.
+2. Jeder Kurs wird mit den Alarmen verglichen. Bis auf den RSI prüft der Bot alle Alarmarten bei jedem Live-Kurs, kurze Ausschläge zählen also. Der RSI wird einmal pro Minute geprüft. Indikatoren rechnet der Bot aus den Kerzen der Börse, die laufende Kerze mit dem Live-Kurs.
+3. Ist eine Bedingung erfüllt, schickt der Bot die Nachricht. Ist Telegram nicht erreichbar, hebt er sie auf und versucht es jede Minute erneut, bis sie ankommt.
+4. Nutzer, Einladungen, Alarme und Telemetrie liegen in einer einzigen SQLite-Datei. Alarme überstehen deshalb einen Neustart.
 
-The library behind the prices is [ccxt](https://github.com/ccxt/ccxt) (MIT). Its `ccxt.pro` part gives the WebSocket streams and is included in the free package.
+Die Kurse kommen über die Bibliothek [ccxt](https://github.com/ccxt/ccxt) (MIT). Ihr Teil `ccxt.pro` liefert die WebSocket-Streams und ist im kostenlosen Paket enthalten.
 
-## Quick start (beginners)
+## Schnellstart für Anfänger
 
-You need:
-- a Telegram account,
-- a computer with [Git](https://git-scm.com/downloads) and [uv](https://docs.astral.sh/uv/getting-started/installation/) (uv installs the right Python for you),
-- about 15 minutes.
+Du brauchst:
+- ein Telegram-Konto,
+- einen Computer mit [Git](https://git-scm.com/downloads) und [uv](https://docs.astral.sh/uv/getting-started/installation/) (uv installiert das passende Python selbst),
+- etwa 15 Minuten.
 
-### 1. Create your bot in Telegram
+### 1. Bot in Telegram anlegen
 
-1. Open Telegram and write to **@BotFather**.
-2. Send `/newbot`, pick a name and a username ending in `bot`.
-3. BotFather replies with a **token** like `1234567890:AA...`. Keep it secret: anyone with it can write as your bot.
-4. Write to **@userinfobot**. It replies with your numeric **ID**. That number makes you the admin.
-5. Open your new bot and press **Start**. Telegram bots cannot write to you first.
+1. Öffne Telegram und schreib an **@BotFather**.
+2. Schick `/newbot`, wähle einen Namen und einen Benutzernamen, der auf `bot` endet.
+3. BotFather antwortet mit einem **Token** wie `1234567890:AA...`. Halte ihn geheim: Wer ihn hat, kann als dein Bot schreiben.
+4. Schreib an **@userinfobot**. Er antwortet mit deiner **ID** (eine Zahl). Mit dieser Zahl bist du der Admin.
+5. Öffne deinen neuen Bot und drück **Start**. Telegram-Bots können dir nicht als Erste schreiben.
 
-### 2. Download and set up
+### 2. Herunterladen und einrichten
 
 ```bash
 git clone https://github.com/ahmedaltaai/kursalarm.git
@@ -107,166 +112,175 @@ uv sync --python 3.12
 cp .env.example .env
 ```
 
-Open `.env` in any text editor and fill in two lines:
+Öffne `.env` in einem Texteditor und trag zwei Zeilen ein:
 
 ```
-TELEGRAM_TOKEN=1234567890:AA...   # from BotFather
-CHAT_ID=123456789                 # from userinfobot
+TELEGRAM_TOKEN=1234567890:AA...   # von BotFather
+CHAT_ID=123456789                 # von userinfobot
 ```
 
-### 3. Start it
+### 3. Starten
 
 ```bash
 PYTHONPATH=src uv run python -m kursalarm
 ```
 
-Within a few seconds your bot writes "Bot gestartet. Bybit und Kraken antworten." ("Bot started. Bybit and Kraken are answering."). Try it:
+Nach ein paar Sekunden schreibt dein Bot „Bot gestartet. Bybit und Kraken antworten.“ Probier es aus:
 
 ```
 /alarm BTC/USDT ueber 1000000
 /liste
 ```
 
-The bot keeps running as long as the terminal is open. Press `Ctrl+C` to stop it. To keep it running day and night, put it on a server: see [Run it on a server](#run-it-on-a-server).
+Der Bot läuft, solange das Terminal offen ist. Mit `Ctrl+C` stoppst du ihn. Soll er Tag und Nacht laufen, gehört er auf einen Server: siehe [Auf einem Server betreiben](#auf-einem-server-betreiben).
 
-### 4. Invite others (optional)
+### 4. Andere einladen (optional)
 
-Send `/einladen` to your bot. It replies with a link that works once and for 7 days. Send it to a friend; they open it and press Start.
+Schick `/einladen` an deinen Bot. Er antwortet mit einem Link, der einmal und 7 Tage lang funktioniert. Schick ihn einer Freundin oder einem Freund: Link öffnen, Start drücken, fertig.
 
-## Commands
+## Befehle
 
 ```
-/alarm BTC/USDT ueber 100000              price
-/alarm BTC/USDT unter ma200 4h            price crosses a moving average (also ema50)
-/alarm BTC/USDT rsi 1h unter 30           RSI level (rsi7, rsi14 …; default 14 and 1h)
-/alarm ETH/USDT minus 5% 1h               move within 5m 15m 30m 1h 4h 24h
+/alarm BTC/USDT ueber 100000              Kursmarke
+/alarm BTC/USDT unter ma200 4h            Kurs kreuzt gleitenden Durchschnitt (auch ema50)
+/alarm BTC/USDT rsi 1h unter 30           RSI-Wert (rsi7, rsi14 …; Standard 14 und 1h)
+/alarm ETH/USDT minus 5% 1h               Bewegung in 5m 15m 30m 1h 4h 24h
 
-options after the condition, in any order:
-  bybit | kraken                          exchange (default: DEFAULT_EXCHANGE)
-  wiederholen                             re-arms after firing
-  # Notiz                                 note shown in the list and the message
+Optionen nach der Bedingung, in beliebiger Reihenfolge:
+  bybit | kraken                          Börse (Standard: DEFAULT_EXCHANGE)
+  wiederholen                             wird nach dem Auslösen wieder scharf
+  # Notiz                                 steht in der Liste und in der Nachricht
 
 /liste   /loeschen 2   /notiz 2 Text   /pause 2h   /weiter   /status   /hilfe
-admin:   /einladen   /nutzer   /entfernen 2
+Admin:   /einladen   /nutzer   /entfernen 2
 ```
 
-| Command | What it does |
+| Befehl | Was er macht |
 |---|---|
-| `/liste` | Shows your alarms with their numbers |
-| `/loeschen 2` | Deletes alarm 2 |
-| `/notiz 2 Text` | Changes the note of alarm 2 |
-| `/pause 2h` | Holds alarms for 2 hours |
-| `/weiter` | Ends the pause early |
-| `/status` | Is the bot running? |
-| `/hilfe` | Help with examples |
-| `/einladen` | Admin: new invite link |
-| `/nutzer` | Admin: list of users |
-| `/entfernen 2` | Admin: removes user 2 |
+| `/liste` | Zeigt deine Alarme mit Nummer |
+| `/loeschen 2` | Löscht Alarm 2 |
+| `/notiz 2 Text` | Ändert die Notiz von Alarm 2 |
+| `/pause 2h` | Hält Alarme 2 Stunden zurück |
+| `/weiter` | Beendet die Pause früher |
+| `/status` | Läuft der Bot? |
+| `/hilfe` | Hilfe mit Beispielen |
+| `/einladen` | Admin: neuer Einladungslink |
+| `/nutzer` | Admin: Liste der Nutzer |
+| `/entfernen 2` | Admin: entfernt Nutzer 2 |
 
-Good to know:
-- An alarm whose condition is already true is refused, and the bot tells you the current value.
-- If you type a pair that does not exist, the bot suggests similar ones (for example `BTC/USD` and `BTC/EUR` on Kraken).
-- Numbers work in German or English format: `100000`, `100.000`, `1,5`.
-- A repeating alarm arms again once the value has moved back (price and MA 0.5 %, RSI 3 points, moves half the percentage) and `REPEAT_COOLDOWN_MIN` has passed.
+Gut zu wissen:
+- Ein Alarm, dessen Bedingung schon erfüllt ist, wird abgelehnt. Der Bot nennt dir dann den aktuellen Wert.
+- Tippst du ein Paar, das es nicht gibt, schlägt der Bot ähnliche vor (zum Beispiel `BTC/USD` und `BTC/EUR` auf Kraken).
+- Zahlen gehen im deutschen und im englischen Format: `100000`, `100.000`, `1,5`.
+- Ein wiederholender Alarm wird wieder scharf, sobald der Wert zurückgelaufen ist (Kurs und Durchschnitt 0,5 %, RSI 3 Punkte, Bewegungen die Hälfte des Prozentwerts) und `REPEAT_COOLDOWN_MIN` vorbei ist.
 
-## Settings
+## Einstellungen
 
-All settings live in `.env`. Only the first two are required. A wrong value stops the bot at start with a message that says what is wrong.
+Alle Einstellungen stehen in `.env`. Nur die ersten beiden sind Pflicht. Ein falscher Wert stoppt den Bot beim Start mit einer Meldung, was nicht stimmt.
 
-| Setting | Default | Meaning |
+| Einstellung | Standard | Bedeutung |
 |---|---|---|
-| `TELEGRAM_TOKEN` | (required) | Token from @BotFather |
-| `CHAT_ID` | (required) | Admin's Telegram ID |
-| `EXCHANGES` | `bybit,kraken` | ccxt exchange ids, see S1 |
-| `DEFAULT_EXCHANGE` | `bybit` | Used when none is typed |
-| `CHECK_SECONDS` | `60` | REST round interval, at least 10 |
-| `HEARTBEAT_HOUR` | `8` | Hour of the daily "Läuft" message |
-| `TIMEZONE` | `Europe/Vienna` | For the heartbeat time |
-| `REPEAT_COOLDOWN_MIN` | `15` | Minutes between repeat messages |
-| `MAX_ALARMS_PER_USER` | `50` | 1 to 500 |
-| `DB_PATH` | `kursalarm.db` | Where the SQLite file goes |
+| `TELEGRAM_TOKEN` | (Pflicht) | Token von @BotFather |
+| `CHAT_ID` | (Pflicht) | Telegram-ID des Admins |
+| `EXCHANGES` | `bybit,kraken` | ccxt-Börsen-IDs, siehe E1 |
+| `DEFAULT_EXCHANGE` | `bybit` | Wenn keine Börse angegeben ist |
+| `CHECK_SECONDS` | `60` | Abstand der REST-Runde, mind. 10 |
+| `HEARTBEAT_HOUR` | `8` | Stunde der „Läuft“-Nachricht |
+| `TIMEZONE` | `Europe/Vienna` | Für die Uhrzeit der „Läuft“-Nachricht |
+| `REPEAT_COOLDOWN_MIN` | `15` | Minuten zwischen Wiederholungen |
+| `MAX_ALARMS_PER_USER` | `50` | 1 bis 500 |
+| `DB_PATH` | `kursalarm.db` | Ort der SQLite-Datei |
 
-- **S1** Any id from `ccxt.exchanges` is accepted, but only Bybit and Kraken are tested.
+- **E1** Jede ID aus `ccxt.exchanges` wird angenommen, getestet sind aber nur Bybit und Kraken.
 
-## Run it on a server
+## Auf einem Server betreiben
 
-The bot only makes outgoing connections, so no port needs to be open. A 1 GB VPS is plenty. The Docker Compose file caps it at 256 MB.
+Der Bot baut nur ausgehende Verbindungen auf, es muss also kein Port offen sein. Ein VPS mit 1 GB RAM reicht. Die Docker-Compose-Datei begrenzt ihn auf 256 MB.
 
 ```bash
-# on the server, inside the project folder
+# auf dem Server, im Projektordner
 cp .env.example .env && nano .env && chmod 600 .env
 docker compose up -d --build
-docker compose logs -f        # expect "Application started"
+docker compose logs -f        # erwartet: "Application started"
 ```
 
-The full guide (Telegram setup, copying the code, updates, backups) is in [documentation/deploy.md](documentation/deploy.md).
+Die vollständige Anleitung (Telegram einrichten, Code kopieren, Updates, Backups) steht in [documentation/deploy.md](documentation/deploy.md).
 
-## Telemetry and the report
+## Telemetrie und Bericht
 
-The bot records what it does in the same SQLite file: one row per exchange per REST round (counts, errors, duration), one row per exchange per minute for the live streams (prices, errors, reconnects), events (start, heartbeat, self-test, fired, held, joined, refused input, crash) and the feedback button answers.
+Der Bot schreibt in dieselbe SQLite-Datei, was er tut: pro Börse und REST-Runde eine Zeile (Anzahl, Fehler, Dauer), pro Börse und Minute eine Zeile für die Live-Streams (Kurse, Fehler, Neuverbindungen), Ereignisse (Start, „Läuft“, Selbsttest, ausgelöst, zurückgehalten, beigetreten, abgelehnte Eingabe, Absturz) und die Antworten der Feedback-Knöpfe.
 
 ```bash
-PYTHONPATH=src uv run python -m kursalarm.report 7     # last 7 days
+PYTHONPATH=src uv run python -m kursalarm.report 7     # letzte 7 Tage
 ```
 
-The report ends with suggestions, for example "many reconnects on Kraken", "alarms marked unnecessary: marks may be too close", or "someone is guessing invite codes".
+Am Ende des Berichts stehen Vorschläge, zum Beispiel „viele Neuverbindungen bei Kraken“, „viele Alarme als unnötig markiert: Marken liegen vielleicht zu nah“ oder „jemand rät Einladungscodes“.
 
-## Development
+## Entwicklung
 
 ```bash
-uv run pytest -q          # 138 tests
+uv run pytest -q          # 138 Tests
 uv run ruff check src tests
 uv run mypy
 ```
 
-The one test that must never break: `tests/test_service.py::test_core_flow_alarm_fires_exactly_once`. If that fails, people miss alarms or get them twice.
+Dieser eine Test darf nie kaputtgehen: `tests/test_service.py::test_core_flow_alarm_fires_exactly_once`. Schlägt er fehl, verpassen Leute Alarme oder bekommen sie doppelt.
 
-### Project layout
+### Aufbau des Projekts
 
-| File | Job |
+| Datei | Aufgabe |
 |---|---|
-| `src/kursalarm/rules.py` | Alarm kinds and state machine (pure) |
-| `src/kursalarm/indicators.py` | SMA, EMA, RSI (pure) |
-| `src/kursalarm/parse.py` | Command parsing, number formats (pure) |
-| `src/kursalarm/schedule.py` | Next heartbeat time, DST-safe (pure) |
-| `src/kursalarm/store.py` | SQLite: users, alarms, telemetry |
-| `src/kursalarm/prices.py` | ccxt client per exchange |
-| `src/kursalarm/streams.py` | One WebSocket task per pair |
-| `src/kursalarm/service.py` | Commands, ticks, minute round |
-| `src/kursalarm/__main__.py` | Telegram wiring, background loops |
-| `src/kursalarm/report.py` | Telemetry report |
+| `src/kursalarm/rules.py` | Alarmarten und Zustände (rein) |
+| `src/kursalarm/indicators.py` | SMA, EMA, RSI (rein) |
+| `src/kursalarm/parse.py` | Befehle lesen, Zahlenformate (rein) |
+| `src/kursalarm/schedule.py` | Nächste „Läuft“-Zeit, Sommerzeit (rein) |
+| `src/kursalarm/store.py` | SQLite: Nutzer, Alarme, Telemetrie |
+| `src/kursalarm/prices.py` | ccxt-Client pro Börse |
+| `src/kursalarm/streams.py` | Eine WebSocket-Aufgabe pro Paar |
+| `src/kursalarm/service.py` | Befehle, Live-Kurse, Minutenrunde |
+| `src/kursalarm/__main__.py` | Telegram-Anbindung, Hintergrundschleifen |
+| `src/kursalarm/report.py` | Telemetrie-Bericht |
 
-"Pure" means no network and no database, so these files are easy to test and reuse in another bot. `prices.py` hides ccxt behind a small `PriceSource` interface; the tests use a fake one from `tests/fakes.py`.
+„Rein“ heißt: kein Netzwerk und keine Datenbank. Diese Dateien lassen sich leicht testen und in einem anderen Bot wiederverwenden. `prices.py` versteckt ccxt hinter einer kleinen Schnittstelle namens `PriceSource`. Die Tests nutzen eine Attrappe davon aus `tests/fakes.py`.
 
-## What else you could build with it
+## Was man noch daraus bauen kann
 
-The parts are small and separate, so most of these are a contained change:
+Die Teile sind klein und voneinander getrennt, die meisten Ideen sind deshalb überschaubare Änderungen:
 
-- **Close the disconnect gap:** after a reconnect, fetch the 1-minute candles since the last price and check their highs and lows.
-- **Perpetual futures:** allow `BTC/USDT:USDT` symbols and choose between last, mark and index price.
-- **More exchanges:** Binance, OKX, Coinbase and others are one setting away in ccxt; they need testing.
-- **More indicators:** MACD, Bollinger Bands or volume spikes fit next to RSI in `indicators.py`.
-- **Incoming webhooks:** accept TradingView alerts over HTTP and forward them to Telegram.
-- **Outgoing webhooks:** post fired alarms to Discord, Slack or your own server.
-- **English chat:** the texts are in `service.py`; a language setting per user would cover it.
-- **A web page:** show alarms and the report in a browser instead of the terminal.
-- **Trading:** with exchange API keys, an alarm could place an order. This is a big step: it touches real money and needs much stricter testing.
-
-## Troubleshooting
-
-| Problem | What to check |
+| Idee | Kurz |
 |---|---|
-| Bot does not answer | See T1 |
-| "Config error" at start | The message names the setting |
-| "Pair not found" | See T2 |
-| No "Läuft" in the morning | See T3 |
-| Exchange warning in the chat | See T4 |
+| Lücke bei Abbruch schließen | Siehe I1 |
+| Perpetual Futures | Siehe I2 |
+| Weitere Börsen | Siehe I3 |
+| Weitere Indikatoren | Siehe I4 |
+| Eingehende Webhooks | TradingView-Alerts per HTTP annehmen |
+| Ausgehende Webhooks | Alarme an Discord oder eigenen Server |
+| Englischer Chat | Siehe I5 |
+| Webseite | Alarme und Bericht im Browser |
+| Handeln | Siehe I6 |
 
-- **T1** Did you press Start in the bot? Is `CHAT_ID` your own ID? Is the process still running?
-- **T2** Use the exchange's spelling: Kraken uses `BTC/USD` and `BTC/EUR`, Bybit `BTC/USDT`. The bot suggests similar pairs.
-- **T3** On a server: `docker compose ps` and `docker compose logs --tail 100`.
-- **T4** Usually the exchange itself is down or slow. The bot keeps trying and tells you when it is back.
+- **I1** Nach einem Neuverbinden die 1-Minuten-Kerzen seit dem letzten Kurs holen und deren Hochs und Tiefs prüfen.
+- **I2** Symbole wie `BTC/USDT:USDT` zulassen und zwischen Last-, Mark- und Indexpreis wählen.
+- **I3** Binance oder OKX sind in ccxt nur eine Einstellung entfernt, müssen aber getestet werden.
+- **I4** MACD oder Bollinger-Bänder passen neben den RSI in `indicators.py`.
+- **I5** Die Texte stehen in `service.py`. Eine Spracheinstellung pro Nutzer würde reichen.
+- **I6** Mit API-Schlüsseln der Börse könnte ein Alarm eine Order auslösen. Das ist ein großer Schritt, denn es geht um echtes Geld und braucht viel strengere Tests.
 
-## License
+## Fehlerbehebung
 
-[MIT](LICENSE). Use it, change it, sell it, build your own bot on it. No warranty: this bot gives no financial advice, and an alarm can be late or missed (see [Current state](#current-state)).
+| Problem | Was prüfen |
+|---|---|
+| Bot antwortet nicht | Siehe F1 |
+| „Config error“ beim Start | Die Meldung nennt die Einstellung |
+| Paar nicht gefunden | Siehe F2 |
+| Morgens kein „Läuft“ | Siehe F3 |
+| Börsenwarnung im Chat | Siehe F4 |
+
+- **F1** Hast du im Bot auf Start gedrückt? Ist `CHAT_ID` deine eigene ID? Läuft der Prozess noch?
+- **F2** Schreib das Paar so wie die Börse: Kraken nutzt `BTC/USD` und `BTC/EUR`, Bybit `BTC/USDT`. Der Bot schlägt ähnliche Paare vor.
+- **F3** Auf einem Server: `docker compose ps` und `docker compose logs --tail 100`.
+- **F4** Meist ist die Börse selbst gestört oder langsam. Der Bot versucht es weiter und meldet sich, sobald sie wieder antwortet.
+
+## Lizenz
+
+[MIT](LICENSE). Du darfst alles damit machen, auch einen eigenen Bot darauf bauen und ihn verkaufen. Ohne Gewähr: Der Bot ist keine Finanzberatung, und ein Alarm kann zu spät kommen oder ausbleiben (siehe [Aktueller Stand](#aktueller-stand)).
